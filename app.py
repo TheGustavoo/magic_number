@@ -18,7 +18,8 @@ st.set_page_config(
 )
 
 # --- CONSTANTES GLOBAIS - ORDEM ATUALIZADA ---
-SETORES = ["EXTERNA", "PLANEJAMENTO", "ARTES", "VÍDEOS", "ALTERAÇÃO", "PDF", "ENVIAR P/ CLIENTE", "PROGRAMAR", "PROGRAMADO", "ENTREGA"]
+SETORES = ["EXTERNA", "PLANEJAMENTO", "ARTES", "VÍDEOS", "ALTERAÇÃO",
+           "PDF", "ENVIAR P/ CLIENTE", "PROGRAMAR", "PROGRAMADO", "ENTREGA"]
 
 # --- ESTILIZAÇÃO CSS CUSTOMIZADA GERAL (DASHBOARD) ---
 st.markdown("""
@@ -146,30 +147,38 @@ st.markdown("""
 """, unsafe_allow_html=True)
 
 # --- INTEGRAÇÃO DO BANCO DE DADOS (SQLITE) ---
+
+
 @st.cache_resource
 def init_db():
-    conn = sqlite3.connect('presence_control.db', check_same_thread=False, timeout=10)
+    conn = sqlite3.connect('presence_control.db',
+                           check_same_thread=False, timeout=10)
     c = conn.cursor()
-    
+
     # Verifica se o banco já foi populado
     c.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='users'")
     if not c.fetchone():
         # 1. TABELA USERS
-        c.execute("CREATE TABLE users (email TEXT PRIMARY KEY, name TEXT, role TEXT, password TEXT, status TEXT)")
-        initial_names = ["HELENITA", "ÉRIKA", "ROSILDA", "ADDISSON", "BRENNO", "NICKOLAS"]
+        c.execute(
+            "CREATE TABLE users (email TEXT PRIMARY KEY, name TEXT, role TEXT, password TEXT, status TEXT)")
+        initial_names = ["HELENITA", "ÉRIKA",
+                         "ROSILDA", "ADDISSON", "BRENNO", "NICKOLAS"]
         for n in initial_names:
             pw = bcrypt.hashpw("123456".encode(), bcrypt.gensalt()).decode()
-            c.execute("INSERT INTO users VALUES (?, ?, ?, ?, ?)", (f"{n.lower()}@empresa.com", n, "colaborador", pw, "Ativo"))
+            c.execute("INSERT INTO users VALUES (?, ?, ?, ?, ?)",
+                      (f"{n.lower()}@empresa.com", n, "colaborador", pw, "Ativo"))
         pw_admin = bcrypt.hashpw("admin".encode(), bcrypt.gensalt()).decode()
-        c.execute("INSERT INTO users VALUES (?, ?, ?, ?, ?)", ("admin@empresa.com", "ADMINISTRADOR", "admin", pw_admin, "Ativo"))
-        
+        c.execute("INSERT INTO users VALUES (?, ?, ?, ?, ?)",
+                  ("admin@empresa.com", "ADMINISTRADOR", "admin", pw_admin, "Ativo"))
+
         # 2. TABELA LOGS
         c.execute("CREATE TABLE logs (id INTEGER PRIMARY KEY AUTOINCREMENT, Timestamp TEXT, Operador TEXT, Evento TEXT, Observacao TEXT)")
-        
+
         # 3. TABELA CONFIGURAÇÕES DE SISTEMA
         c.execute("CREATE TABLE sys_config (key TEXT PRIMARY KEY, value TEXT)")
-        c.execute("INSERT INTO sys_config VALUES (?, ?)", ("magic_number", datetime.now().strftime("%d/%m")))
-        
+        c.execute("INSERT INTO sys_config VALUES (?, ?)",
+                  ("magic_number", datetime.now().strftime("%d/%m")))
+
         # 4. TABELA CONFIGURAÇÕES DO CALENDÁRIO
         c.execute("CREATE TABLE cal_config (key TEXT PRIMARY KEY, value TEXT)")
         cal_defaults = {
@@ -178,9 +187,9 @@ def init_db():
         }
         for k, v in cal_defaults.items():
             c.execute("INSERT INTO cal_config VALUES (?, ?)", (k, v))
-            
+
         conn.commit()
-        
+
         # 5. TABELA DA AGENDA (Usando Pandas de forma elegante)
         agenda_data = []
         for n in initial_names:
@@ -190,8 +199,9 @@ def init_db():
                 "Terça": "Planejamento", "Quarta": "Planejamento",
                 "Quinta": "Planejamento", "Sexta": "Planejamento", "Sábado": "Folga"
             })
-        pd.DataFrame(agenda_data).to_sql('agenda', conn, if_exists='replace', index=False)
-        
+        pd.DataFrame(agenda_data).to_sql(
+            'agenda', conn, if_exists='replace', index=False)
+
         # 6. TABELA PAUTAS - COM NOVA ORDEM E COLUNA DE DATA
         clientes_img = [
             "GABRIEL SAMPAIO", "EDILENE TEIXEIRA", "LAB. MENESES", "LABVIDA PIRACURUCA",
@@ -214,14 +224,15 @@ def init_db():
                 linha[s] = True if c_nome in pre_marcados and s in pre_marcados[c_nome] else False
             linha["DATA ÚLTIMO POST"] = None  # Campo de data
             dados_iniciais.append(linha)
-        
-        pd.DataFrame(dados_iniciais).to_sql('pautas', conn, if_exists='replace', index=False)
-        
+
+        pd.DataFrame(dados_iniciais).to_sql(
+            'pautas', conn, if_exists='replace', index=False)
+
     else:
         # Verifica se precisa atualizar a estrutura da tabela pautas
         c.execute("PRAGMA table_info(pautas)")
         cols_pautas = [row[1] for row in c.fetchall()]
-        
+
         # Se não tiver a nova estrutura, recria a tabela
         if 'EXTERNA' not in cols_pautas or 'CLIENTE' not in cols_pautas:
             # Tentar migrar dados da tabela antiga se existir
@@ -238,26 +249,29 @@ def init_db():
                     'Programar': 'PROGRAMAR',
                     'Programado': 'PROGRAMADO'
                 }
-                
+
                 old_df = pd.read_sql("SELECT * FROM pautas", conn)
-                
+
                 # Criar novo dataframe com a estrutura atualizada
                 new_data = []
                 for _, row in old_df.iterrows():
-                    new_row = {"CLIENTE": row.get('Cliente', row.get('CLIENTE', ''))}
+                    new_row = {"CLIENTE": row.get(
+                        'Cliente', row.get('CLIENTE', ''))}
                     for setor_old, setor_new in old_cols_map.items():
                         new_row[setor_new] = bool(row.get(setor_old, False))
                     # Adicionar ENTREGA como False
                     new_row["ENTREGA"] = False
                     # Manter data do último post se existir
-                    new_row["DATA ÚLTIMO POST"] = row.get('Último Post', row.get('DATA ÚLTIMO POST', None))
+                    new_row["DATA ÚLTIMO POST"] = row.get(
+                        'Último Post', row.get('DATA ÚLTIMO POST', None))
                     new_data.append(new_row)
-                
+
                 # Dropar tabela antiga e criar nova
                 c.execute("DROP TABLE pautas")
-                pd.DataFrame(new_data).to_sql('pautas', conn, if_exists='replace', index=False)
+                pd.DataFrame(new_data).to_sql('pautas', conn,
+                                              if_exists='replace', index=False)
                 conn.commit()
-                
+
             except Exception as e:
                 # Se falhar, cria do zero
                 st.warning(f"Recriando tabela pautas do zero. Erro: {e}")
@@ -275,17 +289,20 @@ def init_db():
                         linha[s] = False
                     linha["DATA ÚLTIMO POST"] = None
                     dados_iniciais.append(linha)
-                pd.DataFrame(dados_iniciais).to_sql('pautas', conn, if_exists='replace', index=False)
+                pd.DataFrame(dados_iniciais).to_sql(
+                    'pautas', conn, if_exists='replace', index=False)
                 conn.commit()
-        
+
         c.execute("PRAGMA table_info(users)")
         cols = [row[1] for row in c.fetchall()]
         if 'password' not in cols:
             c.execute("ALTER TABLE users ADD COLUMN password TEXT")
             pw = bcrypt.hashpw("123456".encode(), bcrypt.gensalt()).decode()
             c.execute("UPDATE users SET password=?", (pw,))
-            pw_admin = bcrypt.hashpw("admin".encode(), bcrypt.gensalt()).decode()
-            c.execute("UPDATE users SET password=? WHERE email='admin@empresa.com'", (pw_admin,))
+            pw_admin = bcrypt.hashpw(
+                "admin".encode(), bcrypt.gensalt()).decode()
+            c.execute(
+                "UPDATE users SET password=? WHERE email='admin@empresa.com'", (pw_admin,))
         if 'status' not in cols:
             c.execute("ALTER TABLE users ADD COLUMN status TEXT")
             c.execute("UPDATE users SET status='Ativo'")
@@ -293,38 +310,50 @@ def init_db():
 
     return conn
 
+
 # Instanciando a conexão global
 conn = init_db()
 
 # --- FUNÇÕES DE ACESSO AO BANCO DE DADOS ---
+
+
 def load_pautas():
     df = pd.read_sql("SELECT * FROM pautas", conn)
     for s in SETORES:
         if s in df.columns:
-            df[s] = df[s].astype(bool) # SQLite guarda bool como 0 e 1, convertemos para bool.
+            # SQLite guarda bool como 0 e 1, convertemos para bool.
+            df[s] = df[s].astype(bool)
     # Converter DATA ÚLTIMO POST para datetime
     if "DATA ÚLTIMO POST" in df.columns:
-        df["DATA ÚLTIMO POST"] = pd.to_datetime(df["DATA ÚLTIMO POST"], errors='coerce')
+        df["DATA ÚLTIMO POST"] = pd.to_datetime(
+            df["DATA ÚLTIMO POST"], errors='coerce')
     return df
+
 
 def save_pautas(df):
     # CORREÇÃO: Converter para datetime antes de formatar
     df_save = df.copy()
     if "DATA ÚLTIMO POST" in df_save.columns:
         # Primeiro converte para datetime (erros viram NaT)
-        df_save["DATA ÚLTIMO POST"] = pd.to_datetime(df_save["DATA ÚLTIMO POST"], errors='coerce')
+        df_save["DATA ÚLTIMO POST"] = pd.to_datetime(
+            df_save["DATA ÚLTIMO POST"], errors='coerce')
         # Depois formata como string
-        df_save["DATA ÚLTIMO POST"] = df_save["DATA ÚLTIMO POST"].dt.strftime('%Y-%m-%d')
+        df_save["DATA ÚLTIMO POST"] = df_save["DATA ÚLTIMO POST"].dt.strftime(
+            '%Y-%m-%d')
     df_save.to_sql('pautas', conn, if_exists='replace', index=False)
+
 
 def get_magic_number():
     cursor = conn.cursor()
     cursor.execute("SELECT value FROM sys_config WHERE key='magic_number'")
     return cursor.fetchone()[0]
 
+
 def update_magic_number(novo_valor):
-    conn.execute("UPDATE sys_config SET value=? WHERE key='magic_number'", (novo_valor,))
+    conn.execute(
+        "UPDATE sys_config SET value=? WHERE key='magic_number'", (novo_valor,))
     conn.commit()
+
 
 def load_cal_config():
     df = pd.read_sql("SELECT * FROM cal_config", conn)
@@ -333,28 +362,35 @@ def load_cal_config():
 
 def add_log(user, action, details):
     ts = datetime.now().strftime("%d/%m %H:%M")
-    conn.execute("INSERT INTO logs (Timestamp, Operador, Evento, Observacao) VALUES (?, ?, ?, ?)", (ts, user, action, details))
+    conn.execute("INSERT INTO logs (Timestamp, Operador, Evento, Observacao) VALUES (?, ?, ?, ?)",
+                 (ts, user, action, details))
     conn.commit()
 
+
 def check_password(password, hashed):
-    try: return bcrypt.checkpw(password.encode(), hashed.encode())
-    except: return False
+    try:
+        return bcrypt.checkpw(password.encode(), hashed.encode())
+    except:
+        return False
+
 
 def create_donut(value, title, color="#FF8C00"):
     fig = go.Figure(data=[go.Pie(
         values=[value, max(100 - value, 0)],
-        labels=['Feito', 'Pendente'], hole=.82, marker_colors=[color, '#1E293B'], 
+        labels=['Feito', 'Pendente'], hole=.82, marker_colors=[color, '#1E293B'],
         textinfo='none', hoverinfo='label+percent'
     )])
-    fig.update_layout(showlegend=False, margin=dict(t=15, b=15, l=15, r=15), paper_bgcolor='rgba(0,0,0,0)', plot_bgcolor='rgba(0,0,0,0)', height=180, 
+    fig.update_layout(showlegend=False, margin=dict(t=15, b=15, l=15, r=15), paper_bgcolor='rgba(0,0,0,0)', plot_bgcolor='rgba(0,0,0,0)', height=180,
                       annotations=[dict(text=f"{value:.1f}%", x=0.5, y=0.5, font_size=16, font_weight="bold", showarrow=False, font_color='white' if value > 0 else '#64748B')])
     return fig
+
 
 def generate_pdf_report(df):
     pdf = FPDF(orientation='L', unit='mm', format='A4')
     pdf.add_page()
     pdf.set_font("Arial", 'B', 16)
-    pdf.cell(0, 10, "Relatorio de Operacoes e Pautas - PresenceControl", ln=True, align='C')
+    pdf.cell(0, 10, "Relatorio de Operacoes e Pautas - PresenceControl",
+             ln=True, align='C')
     pdf.ln(5)
     pdf.set_font("Arial", 'B', 7)
     col_width = 23
@@ -367,7 +403,8 @@ def generate_pdf_report(df):
             val = row[col]
             if isinstance(val, bool):
                 val_str = "OK" if val else "Pendente"
-                pdf.set_text_color(0, 128, 0) if val else pdf.set_text_color(200, 0, 0)
+                pdf.set_text_color(
+                    0, 128, 0) if val else pdf.set_text_color(200, 0, 0)
             elif pd.isna(val):
                 val_str = ""
                 pdf.set_text_color(0, 0, 0)
@@ -378,9 +415,11 @@ def generate_pdf_report(df):
         pdf.ln()
     return pdf.output(dest='S').encode('latin-1')
 
+
 # --- INTERFACE DE LOGIN ---
 if 'user_logged' not in st.session_state:
     st.session_state.user_logged = None
+
 
 def login_page():
     st.markdown("""
@@ -441,26 +480,34 @@ def login_page():
                 <p style="color: #94A3B8; font-size: 0.85rem; font-weight: 800; letter-spacing: 4px; margin-top: 5px; text-transform: uppercase;">Dashboard Operacional</p>
             </div>"""
             st.markdown(logo_html, unsafe_allow_html=True)
-            
-            email = st.text_input("E-MAIL DE ACESSO", placeholder="usuario@coqueiro.com").lower().strip()
-            senha = st.text_input("CHAVE DE SEGURANÇA", type="password", placeholder="••••••••")
-            
+
+            email = st.text_input(
+                "E-MAIL DE ACESSO", placeholder="usuario@coqueiro.com").lower().strip()
+            senha = st.text_input("CHAVE DE SEGURANÇA",
+                                  type="password", placeholder="••••••••")
+
             if st.form_submit_button("ACESSAR SISTEMA"):
                 cursor = conn.cursor()
-                cursor.execute("SELECT email, name, role, password, status FROM users WHERE email=?", (email,))
+                cursor.execute(
+                    "SELECT email, name, role, password, status FROM users WHERE email=?", (email,))
                 user_row = cursor.fetchone()
-                
+
                 if user_row:
                     if check_password(senha, user_row[3]):
                         st.session_state.user_logged = {
                             'email': user_row[0], 'name': user_row[1], 'role': user_row[2], 'status': user_row[4]
                         }
-                        add_log(user_row[1], "AUTENTICAÇÃO", "Login efetuado no sistema.")
+                        add_log(user_row[1], "AUTENTICAÇÃO",
+                                "Login efetuado no sistema.")
                         st.rerun()
-                    else: st.error("⚠️ Senha incorreta. Acesso negado.")
-                else: st.error("🚫 Usuário não localizado na base de dados.")
+                    else:
+                        st.error("⚠️ Senha incorreta. Acesso negado.")
+                else:
+                    st.error("🚫 Usuário não localizado na base de dados.")
 
 # --- APP PRINCIPAL ---
+
+
 def main_app():
     if 'show_toast' in st.session_state:
         st.toast(st.session_state.show_toast, icon="✅")
@@ -471,11 +518,12 @@ def main_app():
 
     user = st.session_state.user_logged
     is_admin = user['role'] == 'admin'
-    
+
     with st.sidebar:
         name_parts = user['name'].strip().split()
-        initials = (name_parts[0][0] + (name_parts[1][0] if len(name_parts) > 1 else "")).upper()
-        
+        initials = (name_parts[0][0] + (name_parts[1][0]
+                    if len(name_parts) > 1 else "")).upper()
+
         st.markdown(f"""
         <div style='background: #0B0F19; padding: 20px; border-radius: 16px; margin-bottom: 20px; border: 1px solid rgba(255,255,255,0.05); display: flex; align-items: center; gap: 15px;'>
             <div style='background: #FF8C00; min-width: 50px; height: 50px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: 900; font-size: 1.4rem; color: white; box-shadow: 0 0 20px rgba(255, 140, 0, 0.4);'>
@@ -488,40 +536,43 @@ def main_app():
             </div>
         </div>
         """, unsafe_allow_html=True)
-        
+
         st.markdown("<div style='color: #64748B; font-size: 0.75rem; font-weight: 800; letter-spacing: 2px; text-transform: uppercase; margin-left: 20px; margin-bottom: 10px; margin-top: 10px;'>MENU PRINCIPAL</div>", unsafe_allow_html=True)
-        
+
         if st.button("Visão Geral", type="primary" if st.session_state.current_view == "Visão Geral" else "secondary", use_container_width=True):
             st.session_state.current_view = "Visão Geral"
             st.rerun()
-            
+
         if st.button("Controle de Clientes", type="primary" if st.session_state.current_view == "Controle de Clientes" else "secondary", use_container_width=True):
             st.session_state.current_view = "Controle de Clientes"
             st.rerun()
-            
+
         if st.button("Escala Operacional", type="primary" if st.session_state.current_view == "Escala Operacional" else "secondary", use_container_width=True):
             st.session_state.current_view = "Escala Operacional"
             st.rerun()
-        
+
         if is_admin:
-            st.markdown("<div style='height: 10px;'></div>", unsafe_allow_html=True)
+            st.markdown("<div style='height: 10px;'></div>",
+                        unsafe_allow_html=True)
             st.markdown("<div style='color: #64748B; font-size: 0.75rem; font-weight: 800; letter-spacing: 2px; text-transform: uppercase; margin-left: 20px; margin-bottom: 10px; margin-top: 10px;'>ADMINISTRAÇÃO</div>", unsafe_allow_html=True)
-            
+
             if st.button("Controle de Ciclo", type="primary" if st.session_state.current_view == "Controle de Ciclo" else "secondary", use_container_width=True):
                 st.session_state.current_view = "Controle de Ciclo"
                 st.rerun()
-                
+
             if st.button("Gestão de Acessos", type="primary" if st.session_state.current_view == "Gestão de Acessos" else "secondary", use_container_width=True):
                 st.session_state.current_view = "Gestão de Acessos"
                 st.rerun()
-                
+
             if st.button("Exportar Relatórios", type="primary" if st.session_state.current_view == "Exportar Relatórios" else "secondary", use_container_width=True):
                 st.session_state.current_view = "Exportar Relatórios"
                 st.rerun()
 
-        st.markdown("<div style='height: 30px;'></div>", unsafe_allow_html=True)
+        st.markdown("<div style='height: 30px;'></div>",
+                    unsafe_allow_html=True)
         if st.button("Sair do Sistema", use_container_width=True):
-            add_log(user['name'], "SESSÃO ENCERRADA", "Logout realizado com sucesso.")
+            add_log(user['name'], "SESSÃO ENCERRADA",
+                    "Logout realizado com sucesso.")
             st.session_state.user_logged = None
             st.rerun()
 
@@ -533,8 +584,9 @@ def main_app():
 
     if view == "Visão Geral":
         st.title("👁️ Centro de Comando")
-        st.markdown("Visão consolidada em tempo real da *Produção, **Projetos, **Equipe* e *Auditoria*.")
-        
+        st.markdown(
+            "Visão consolidada em tempo real da *Produção, **Projetos, **Equipe* e *Auditoria*.")
+
         total_tasks = 0
         total_feitos = 0
         total_pendentes = 0
@@ -546,29 +598,47 @@ def main_app():
                 total_tasks += (feitos + pendentes)
                 total_feitos += feitos
                 total_pendentes += pendentes
-                percentual = (feitos / (feitos + pendentes) * 100) if (feitos + pendentes) > 0 else 0
-                setor_stats[setor] = {"feitos": feitos, "pendentes": pendentes, "percentual": percentual}
-                
-        progresso_geral = (total_feitos / total_tasks * 100) if total_tasks > 0 else 0
+                percentual = (feitos / (feitos + pendentes) *
+                              100) if (feitos + pendentes) > 0 else 0
+                setor_stats[setor] = {
+                    "feitos": feitos, "pendentes": pendentes, "percentual": percentual}
+
+        progresso_geral = (total_feitos / total_tasks *
+                           100) if total_tasks > 0 else 0
         # Verifica se todas as colunas de setores existem antes de calcular
         setores_existentes = [s for s in SETORES if s in df_pautas.columns]
-        clientes_100 = sum([1 for _, row in df_pautas.iterrows() if all(row[s] == True for s in setores_existentes)])
-                
-        col1, col2, col3, col4, col5 = st.columns(5)
-        with col1: st.markdown(f'<div class="dash-card"><div class="dash-title">MAGIC NUMBER ⏱️</div><p class="dash-value">{magic_number_val}</p></div>', unsafe_allow_html=True)
-        with col2: st.markdown(f'<div class="dash-card"><div class="dash-title">TOTAL CHECKS</div><p class="dash-value">{total_tasks}</p></div>', unsafe_allow_html=True)
-        with col3: st.markdown(f'<div class="dash-card"><div class="dash-title">FEITOS</div><p class="dash-value">{total_feitos}</p></div>', unsafe_allow_html=True)
-        with col4: st.markdown(f'<div class="dash-card"><div class="dash-title">PENDENTES</div><p class="dash-value">{total_pendentes}</p></div>', unsafe_allow_html=True)
-        with col5: st.markdown(f'<div class="dash-card"><div class="dash-title">CLIENTES 100%</div><p class="dash-value">{clientes_100}</p></div>', unsafe_allow_html=True)
+        clientes_100 = sum([1 for _, row in df_pautas.iterrows() if all(
+            row[s] == True for s in setores_existentes)])
 
-        st.markdown("<hr style='border-color: rgba(255,255,255,0.05); margin: 25px 0;'>", unsafe_allow_html=True)
-        
+        col1, col2, col3, col4, col5 = st.columns(5)
+        with col1:
+            st.markdown(
+                f'<div class="dash-card"><div class="dash-title">MAGIC NUMBER ⏱️</div><p class="dash-value">{magic_number_val}</p></div>', unsafe_allow_html=True)
+        with col2:
+            st.markdown(
+                f'<div class="dash-card"><div class="dash-title">TOTAL CHECKS</div><p class="dash-value">{total_tasks}</p></div>', unsafe_allow_html=True)
+        with col3:
+            st.markdown(
+                f'<div class="dash-card"><div class="dash-title">FEITOS</div><p class="dash-value">{total_feitos}</p></div>', unsafe_allow_html=True)
+        with col4:
+            st.markdown(
+                f'<div class="dash-card"><div class="dash-title">PENDENTES</div><p class="dash-value">{total_pendentes}</p></div>', unsafe_allow_html=True)
+        with col5:
+            st.markdown(
+                f'<div class="dash-card"><div class="dash-title">CLIENTES 100%</div><p class="dash-value">{clientes_100}</p></div>', unsafe_allow_html=True)
+
+        st.markdown(
+            "<hr style='border-color: rgba(255,255,255,0.05); margin: 25px 0;'>", unsafe_allow_html=True)
+
         c1, c2 = st.columns([1, 2.5], gap="large")
         with c1:
             st.markdown("<h4 style='text-align: center; color: #94A3B8; font-size: 0.85rem; letter-spacing: 1px; font-weight: 800;'>PROGRESSO GERAL DO MÊS</h4>", unsafe_allow_html=True)
-            fig_main = go.Figure(data=[go.Pie(values=[progresso_geral, max(100 - progresso_geral, 0)], labels=['Concluído', 'Pendente'], hole=.8, marker_colors=['#FF8C00', '#1E293B'], textinfo='none', hoverinfo='label+percent')])
-            fig_main.update_layout(showlegend=False, margin=dict(t=20, b=20, l=20, r=20), paper_bgcolor='rgba(0,0,0,0)', plot_bgcolor='rgba(0,0,0,0)', height=250, annotations=[dict(text=f"{progresso_geral:.1f}%", x=0.5, y=0.5, font_size=35, font_weight="bold", showarrow=False, font_color='white')])
-            st.plotly_chart(fig_main, use_container_width=True, config={'displayModeBar': False}, key="resumo_prog_donut")
+            fig_main = go.Figure(data=[go.Pie(values=[progresso_geral, max(100 - progresso_geral, 0)], labels=[
+                                 'Concluído', 'Pendente'], hole=.8, marker_colors=['#FF8C00', '#1E293B'], textinfo='none', hoverinfo='label+percent')])
+            fig_main.update_layout(showlegend=False, margin=dict(t=20, b=20, l=20, r=20), paper_bgcolor='rgba(0,0,0,0)', plot_bgcolor='rgba(0,0,0,0)', height=250, annotations=[
+                                   dict(text=f"{progresso_geral:.1f}%", x=0.5, y=0.5, font_size=35, font_weight="bold", showarrow=False, font_color='white')])
+            st.plotly_chart(fig_main, use_container_width=True, config={
+                            'displayModeBar': False}, key="resumo_prog_donut")
             st.markdown("<div style='text-align:center; background:#FF8C00; color:white; border-radius:4px; font-size:0.9rem; font-weight:800; padding:6px; margin-top: -15px; box-shadow: 0 4px 6px rgba(0,0,0,0.2);'>PRODUÇÃO TOTAL ⭐</div>", unsafe_allow_html=True)
 
         with c2:
@@ -577,7 +647,8 @@ def main_app():
             for i, setor in enumerate(SETORES):
                 with sec_cols[i % 3]:
                     if setor in setor_stats:
-                        pct, feitos_sec, pend_sec = int(setor_stats[setor]['percentual']), setor_stats[setor]['feitos'], setor_stats[setor]['pendentes']
+                        pct, feitos_sec, pend_sec = int(
+                            setor_stats[setor]['percentual']), setor_stats[setor]['feitos'], setor_stats[setor]['pendentes']
                         st.markdown(f"""
                         <div style="background: #0F172A; padding: 15px; border-radius: 12px; border: 1px solid rgba(255,255,255,0.05); margin-bottom: 10px; box-shadow: 0 4px 6px rgba(0,0,0,0.2);">
                             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
@@ -591,27 +662,39 @@ def main_app():
                             </div>
                         </div>
                         """, unsafe_allow_html=True)
-            
-        st.markdown("<hr style='border-color: rgba(255,255,255,0.05); margin: 25px 0;'>", unsafe_allow_html=True)
-        
+
+        st.markdown(
+            "<hr style='border-color: rgba(255,255,255,0.05); margin: 25px 0;'>", unsafe_allow_html=True)
+
         st.markdown("<h4 style='color: #94A3B8; font-size: 0.85rem; font-weight: 800; letter-spacing: 1.5px; text-transform: uppercase; margin-bottom: 15px;'>🚀 STATUS E GARGALOS DE PROJETOS</h4>", unsafe_allow_html=True)
         df_clientes_resumo = df_pautas[['CLIENTE', 'DATA ÚLTIMO POST']].copy()
         status_lista, proximas_etapas = [], []
-        
+
         for idx, row in df_pautas.iterrows():
-            progresso = (sum([1 for s in SETORES if s in row and row[s]]) / len(SETORES)) * 100
-            if progresso == 100: status_lista.append("🟢 Concluído"); proximas_etapas.append("Tudo Pronto")
-            elif progresso == 0: status_lista.append("🔴 Standby"); proximas_etapas.append(SETORES[0])
-            else: status_lista.append("🟡 Em Produção"); proximas_etapas.append(f"Falta: {next((s for s in SETORES if s in row and not row[s]), 'Erro')}")
-        
-        df_clientes_resumo['Status'], df_clientes_resumo['Progresso (%)'], df_clientes_resumo['Próxima Ação'] = status_lista, (df_pautas[SETORES].sum(axis=1) / len(SETORES)) * 100, proximas_etapas
+            progresso = (
+                sum([1 for s in SETORES if s in row and row[s]]) / len(SETORES)) * 100
+            if progresso == 100:
+                status_lista.append("🟢 Concluído")
+                proximas_etapas.append("Tudo Pronto")
+            elif progresso == 0:
+                status_lista.append("🔴 Standby")
+                proximas_etapas.append(SETORES[0])
+            else:
+                status_lista.append("🟡 Em Produção")
+                proximas_etapas.append(
+                    f"Falta: {next((s for s in SETORES if s in row and not row[s]), 'Erro')}")
+
+        df_clientes_resumo['Status'], df_clientes_resumo['Progresso (%)'], df_clientes_resumo['Próxima Ação'] = status_lista, (
+            df_pautas[SETORES].sum(axis=1) / len(SETORES)) * 100, proximas_etapas
         st.dataframe(df_clientes_resumo[['CLIENTE', 'Status', 'Progresso (%)', 'Próxima Ação', 'DATA ÚLTIMO POST']], hide_index=True, use_container_width=True, height=360,
                      column_config={"Progresso (%)": st.column_config.ProgressColumn("Evolução", format="%d%%", min_value=0, max_value=100)})
 
-        st.markdown("<hr style='border-color: rgba(255,255,255,0.05); margin: 25px 0;'>", unsafe_allow_html=True)
+        st.markdown(
+            "<hr style='border-color: rgba(255,255,255,0.05); margin: 25px 0;'>", unsafe_allow_html=True)
         st.markdown("<h4 style='color: #94A3B8; font-size: 0.85rem; font-weight: 800; letter-spacing: 1.5px; text-transform: uppercase; margin-bottom: 15px;'>🛡️ AUDITORIA DE AÇÕES RECENTES</h4>", unsafe_allow_html=True)
-        
-        df_hist = pd.read_sql("SELECT Timestamp, Operador, Evento, Observacao FROM logs ORDER BY id DESC LIMIT 50", conn)
+
+        df_hist = pd.read_sql(
+            "SELECT Timestamp, Operador, Evento, Observacao FROM logs ORDER BY id DESC LIMIT 50", conn)
         if not df_hist.empty:
             st.dataframe(df_hist, use_container_width=True, hide_index=True)
         else:
@@ -620,27 +703,40 @@ def main_app():
     elif view == "Escala Operacional":
         st.title("Escala da Semana")
         cal_config = load_cal_config()
-        
+
         with st.popover("⚙️ Configurar Datas da Semana"):
             st.write("*Cabeçalho Principal*")
             c_top1, c_top2, c_top3 = st.columns(3)
-            with c_top1: dia_destaque = st.text_input("Dia Destaque", cal_config['dia_destaque'])
-            with c_top2: mes = st.text_input("Mês", cal_config['mes'])
-            with c_top3: ano = st.text_input("Ano", cal_config['ano'])
-            
+            with c_top1:
+                dia_destaque = st.text_input(
+                    "Dia Destaque", cal_config['dia_destaque'])
+            with c_top2:
+                mes = st.text_input("Mês", cal_config['mes'])
+            with c_top3:
+                ano = st.text_input("Ano", cal_config['ano'])
+
             st.write("*Dias (Números)*")
             c_d1, c_d2, c_d3, c_d4, c_d5, c_d6, c_d7 = st.columns(7)
-            with c_d1: d_dom = st.text_input("Dom", cal_config['dom'])
-            with c_d2: d_seg = st.text_input("Seg", cal_config['seg'])
-            with c_d3: d_ter = st.text_input("Ter", cal_config['ter'])
-            with c_d4: d_qua = st.text_input("Qua", cal_config['qua'])
-            with c_d5: d_qui = st.text_input("Qui", cal_config['qui'])
-            with c_d6: d_sex = st.text_input("Sex", cal_config['sex'])
-            with c_d7: d_sab = st.text_input("Sáb", cal_config['sab'])
-            
+            with c_d1:
+                d_dom = st.text_input("Dom", cal_config['dom'])
+            with c_d2:
+                d_seg = st.text_input("Seg", cal_config['seg'])
+            with c_d3:
+                d_ter = st.text_input("Ter", cal_config['ter'])
+            with c_d4:
+                d_qua = st.text_input("Qua", cal_config['qua'])
+            with c_d5:
+                d_qui = st.text_input("Qui", cal_config['qui'])
+            with c_d6:
+                d_sex = st.text_input("Sex", cal_config['sex'])
+            with c_d7:
+                d_sab = st.text_input("Sáb", cal_config['sab'])
+
             if st.button("Aplicar Novas Datas"):
-                novo_cal = { 'dia_destaque': dia_destaque, 'mes': mes, 'ano': ano, 'dom': d_dom, 'seg': d_seg, 'ter': d_ter, 'qua': d_qua, 'qui': d_qui, 'sex': d_sex, 'sab': d_sab }
-                pd.DataFrame(list(novo_cal.items()), columns=['key', 'value']).to_sql('cal_config', conn, if_exists='replace', index=False)
+                novo_cal = {'dia_destaque': dia_destaque, 'mes': mes, 'ano': ano, 'dom': d_dom,
+                            'seg': d_seg, 'ter': d_ter, 'qua': d_qua, 'qui': d_qui, 'sex': d_sex, 'sab': d_sab}
+                pd.DataFrame(list(novo_cal.items()), columns=['key', 'value']).to_sql(
+                    'cal_config', conn, if_exists='replace', index=False)
                 st.rerun()
 
         st.markdown(f"""
@@ -650,33 +746,41 @@ def main_app():
             <div style="background: #E67E22; color: white; font-size: 2.2rem; font-weight: 900; padding: 0 25px; display: flex; align-items: center;">{cal_config['ano']}</div>
         </div>
         """, unsafe_allow_html=True)
-        
-        opcoes_status = ["Edição Vídeos", "Edição Fotos", "Planejamento", "Artes/Design", "Captação", "Atendimento", "Folga", "Férias", "Inativo"]
+
+        opcoes_status = ["Edição Vídeos", "Edição Fotos", "Planejamento",
+                         "Artes/Design", "Captação", "Atendimento", "Folga", "Férias", "Inativo"]
         df_display = pd.read_sql("SELECT * FROM agenda", conn)
-        
+
         nome_cols = {
             "Domingo": f"Dom ({cal_config['dom']})", "Segunda": f"Seg ({cal_config['seg']})",
             "Terça": f"Ter ({cal_config['ter']})", "Quarta": f"Qua ({cal_config['qua']})",
             "Quinta": f"Qui ({cal_config['qui']})", "Sexta": f"Sex ({cal_config['sex']})", "Sábado": f"Sáb ({cal_config['sab']})"
         }
         df_display = df_display.rename(columns=nome_cols)
-        
-        config_agenda = {"Colaborador": st.column_config.TextColumn("Colaboradores", disabled=True)}
-        for col in df_display.columns[1:]: config_agenda[col] = st.column_config.SelectboxColumn(col, options=opcoes_status, width="medium")
 
-        df_editado = st.data_editor(df_display, column_config=config_agenda, use_container_width=True, num_rows="fixed", hide_index=True, key="agenda_editor")
-        
+        config_agenda = {"Colaborador": st.column_config.TextColumn(
+            "Colaboradores", disabled=True)}
+        for col in df_display.columns[1:]:
+            config_agenda[col] = st.column_config.SelectboxColumn(
+                col, options=opcoes_status, width="medium")
+
+        df_editado = st.data_editor(df_display, column_config=config_agenda,
+                                    use_container_width=True, num_rows="fixed", hide_index=True, key="agenda_editor")
+
         if not df_editado.equals(df_display):
             reverso = {v: k for k, v in nome_cols.items()}
-            df_editado.rename(columns=reverso).to_sql('agenda', conn, if_exists='replace', index=False)
-            add_log(user['name'], "ESCALA ATUALIZADA", "A matriz da semana foi alterada.")
+            df_editado.rename(columns=reverso).to_sql(
+                'agenda', conn, if_exists='replace', index=False)
+            add_log(user['name'], "ESCALA ATUALIZADA",
+                    "A matriz da semana foi alterada.")
             st.session_state.show_toast = "Escala salva no Banco de Dados!"
             st.rerun()
 
     elif view == "Controle de Clientes":
         st.title("📋 Controle de Clientes e Checks")
-        st.markdown("Marque ou desmarque as fases. *As alterações são gravadas instantaneamente no SQLite.*")
-        
+        st.markdown(
+            "Marque ou desmarque as fases. *As alterações são gravadas instantaneamente no SQLite.*")
+
         # Botões de ação
         col_btn1, col_btn2, col_btn3 = st.columns([2, 2, 1])
         with col_btn1:
@@ -685,19 +789,22 @@ def main_app():
         with col_btn2:
             if st.button("🗑️ REMOVER CLIENTE", use_container_width=True):
                 st.session_state.show_remove_client = True
-        
+
         # Formulário para adicionar novo cliente
         if st.session_state.get('show_add_client', False):
             with st.form("add_client_form"):
                 st.subheader("Adicionar Novo Cliente")
-                new_client_name = st.text_input("Nome do Cliente", placeholder="Ex: NOVO CLIENTE")
-                
+                new_client_name = st.text_input(
+                    "Nome do Cliente", placeholder="Ex: NOVO CLIENTE")
+
                 col_form1, col_form2 = st.columns(2)
                 with col_form1:
-                    submit_add = st.form_submit_button("✅ ADICIONAR", use_container_width=True)
+                    submit_add = st.form_submit_button(
+                        "✅ ADICIONAR", use_container_width=True)
                 with col_form2:
-                    cancel_add = st.form_submit_button("❌ CANCELAR", use_container_width=True)
-                
+                    cancel_add = st.form_submit_button(
+                        "❌ CANCELAR", use_container_width=True)
+
                 if submit_add and new_client_name.strip():
                     # Verificar se cliente já existe
                     if new_client_name.upper() in df_pautas['CLIENTE'].values:
@@ -708,49 +815,56 @@ def main_app():
                         for s in SETORES:
                             new_row[s] = False
                         new_row["DATA ÚLTIMO POST"] = None
-                        
+
                         # Adicionar ao dataframe
-                        df_pautas = pd.concat([df_pautas, pd.DataFrame([new_row])], ignore_index=True)
+                        df_pautas = pd.concat(
+                            [df_pautas, pd.DataFrame([new_row])], ignore_index=True)
                         save_pautas(df_pautas)
-                        add_log(user['name'], "NOVO CLIENTE", f"Adicionou {new_client_name.upper()}")
+                        add_log(user['name'], "NOVO CLIENTE",
+                                f"Adicionou {new_client_name.upper()}")
                         st.session_state.show_toast = f"Cliente {new_client_name.upper()} adicionado!"
                         st.session_state.show_add_client = False
                         st.rerun()
                 elif cancel_add:
                     st.session_state.show_add_client = False
                     st.rerun()
-        
+
         # Formulário para remover cliente
         if st.session_state.get('show_remove_client', False):
             with st.form("remove_client_form"):
                 st.subheader("🗑️ Remover Cliente")
                 st.warning("⚠️ Atenção: Esta ação não pode ser desfeita!")
-                
+
                 # Lista de clientes para remoção
                 clientes_disponiveis = df_pautas['CLIENTE'].tolist()
-                client_to_remove = st.selectbox("Selecione o cliente para remover:", clientes_disponiveis)
-                
+                client_to_remove = st.selectbox(
+                    "Selecione o cliente para remover:", clientes_disponiveis)
+
                 col_form1, col_form2 = st.columns(2)
                 with col_form1:
-                    submit_remove = st.form_submit_button("🗑️ REMOVER", use_container_width=True, type="primary")
+                    submit_remove = st.form_submit_button(
+                        "🗑️ REMOVER", use_container_width=True, type="primary")
                 with col_form2:
-                    cancel_remove = st.form_submit_button("❌ CANCELAR", use_container_width=True)
-                
+                    cancel_remove = st.form_submit_button(
+                        "❌ CANCELAR", use_container_width=True)
+
                 if submit_remove:
                     if len(df_pautas) <= 1:
                         st.error("⚠️ Não é possível remover o último cliente!")
                     else:
                         # Remover cliente
-                        df_pautas = df_pautas[df_pautas['CLIENTE'] != client_to_remove]
+                        df_pautas = df_pautas[df_pautas['CLIENTE']
+                                              != client_to_remove]
                         save_pautas(df_pautas)
-                        add_log(user['name'], "REMOVER CLIENTE", f"Removeu {client_to_remove}")
+                        add_log(user['name'], "REMOVER CLIENTE",
+                                f"Removeu {client_to_remove}")
                         st.session_state.show_toast = f"Cliente {client_to_remove} removido!"
                         st.session_state.show_remove_client = False
                         st.rerun()
                 elif cancel_remove:
                     st.session_state.show_remove_client = False
                     st.rerun()
-        
+
         # Configuração das colunas na ORDEM CORRETA (SEM ETIQUETAS)
         config_colunas = {
             "CLIENTE": st.column_config.TextColumn("CLIENTE", required=True, disabled=True),
@@ -768,39 +882,43 @@ def main_app():
         }
 
         df_editado = st.data_editor(
-            df_pautas, 
-            column_config=config_colunas, 
-            use_container_width=True, 
-            num_rows="dynamic", 
-            height=600, 
-            hide_index=True, 
+            df_pautas,
+            column_config=config_colunas,
+            use_container_width=True,
+            num_rows="dynamic",
+            height=600,
+            hide_index=True,
             key="pautas_editor"
         )
-        
+
         if not df_editado.equals(df_pautas):
             save_pautas(df_editado)
-            add_log(user['name'], "CHECK DE CLIENTES", "Atualizou status no banco de Pautas.")
+            add_log(user['name'], "CHECK DE CLIENTES",
+                    "Atualizou status no banco de Pautas.")
             st.session_state.show_toast = "Alterações salvas no banco de dados!"
             st.rerun()
-
 
     elif view == "Gestão de Acessos" and is_admin:
         st.title("Gestão de Permissões")
         st.markdown("Gerencie os níveis de acesso gravados no SQLite.")
-        
-        users_df = pd.read_sql("SELECT email, name, role FROM users WHERE email != 'admin@empresa.com'", conn)
+
+        users_df = pd.read_sql(
+            "SELECT email, name, role FROM users WHERE email != 'admin@empresa.com'", conn)
         nomes_colaboradores = users_df['name'].tolist()
-        
+
         if nomes_colaboradores:
             target_name = st.selectbox("Colaborador", nomes_colaboradores)
             target_row = users_df[users_df['name'] == target_name].iloc[0]
-            
-            new_role = st.selectbox("Atribuir Novo Cargo", ["colaborador", "admin"], index=0 if target_row['role'] == 'colaborador' else 1)
-            
+
+            new_role = st.selectbox("Atribuir Novo Cargo", [
+                                    "colaborador", "admin"], index=0 if target_row['role'] == 'colaborador' else 1)
+
             if st.button("SALVAR NOVA PERMISSÃO"):
-                conn.execute("UPDATE users SET role=? WHERE email=?", (new_role, target_row['email']))
+                conn.execute("UPDATE users SET role=? WHERE email=?",
+                             (new_role, target_row['email']))
                 conn.commit()
-                add_log(user['name'], "ADMINISTRAÇÃO", f"Alterou o cargo de {target_name} para {new_role}")
+                add_log(user['name'], "ADMINISTRAÇÃO",
+                        f"Alterou o cargo de {target_name} para {new_role}")
                 st.session_state.show_toast = f"Cargo de {target_name} atualizado no Banco de Dados!"
                 st.rerun()
 
@@ -808,40 +926,45 @@ def main_app():
         st.title("Exportação de Documentos")
         st.info("O relatório gerado lê as tabelas atualizadas do Banco de Dados.")
         pdf_bytes = generate_pdf_report(df_pautas)
-        
+
         st.download_button(
             label="BAIXAR RELATÓRIO PDF AGORA",
             data=pdf_bytes,
             file_name=f"Relatorio_Pautas_{datetime.now().strftime('%d_%m_%Y')}.pdf",
             mime="application/pdf",
-            on_click=lambda: add_log(user['name'], "EXPORTAÇÃO", "Baixou um relatório PDF.")
+            on_click=lambda: add_log(
+                user['name'], "EXPORTAÇÃO", "Baixou um relatório PDF.")
         )
-            
+
     elif view == "Controle de Ciclo" and is_admin:
         st.title("Controle de Ciclo Operacional")
-        
+
         col1, col2 = st.columns([1, 1], gap="large")
         with col1:
             st.subheader("Atualizar Magic Number")
-            novo_magic_number = st.text_input("Data de Referência", value=magic_number_val)
+            novo_magic_number = st.text_input(
+                "Data de Referência", value=magic_number_val)
             if st.button("SALVAR NOVA DATA"):
                 update_magic_number(novo_magic_number)
-                add_log(user['name'], "ADMINISTRAÇÃO", f"Magic Number alterado para {novo_magic_number}")
+                add_log(user['name'], "ADMINISTRAÇÃO",
+                        f"Magic Number alterado para {novo_magic_number}")
                 st.session_state.show_toast = "Magic Number salvo no SQLite!"
                 st.rerun()
-        
+
         with col2:
             st.subheader("Reinício de Ciclo (Novo Mês)")
             st.warning("⚠️ *Ação Destrutiva:* Todos os checks voltarão a 0%.")
             if st.button("🚨 ZERAR PAUTA (CONFIRMAR)"):
                 df_zerado = df_pautas.copy()
-                for setor in SETORES: 
+                for setor in SETORES:
                     if setor in df_zerado.columns:
                         df_zerado[setor] = False
                 save_pautas(df_zerado)
-                add_log(user['name'], "SISTEMA (ALERTA)", "Zerou a tabela de Pautas no banco de dados.")
+                add_log(user['name'], "SISTEMA (ALERTA)",
+                        "Zerou a tabela de Pautas no banco de dados.")
                 st.session_state.show_toast = "Pauta reiniciada e gravada!"
                 st.rerun()
+
 
 # --- BOOTSTRAP ---
 if st.session_state.user_logged is None:
@@ -853,11 +976,13 @@ else:
 # FUNÇÕES CRUD ATUALIZADAS (Baseadas na sua imagem)
 # =====================================================
 
+
 def conectar_banco():
     """Conecta ao banco de dados"""
     # Certifique-se que o caminho está correto para onde o arquivo está
-    conn = sqlite3.connect('presenca_control.db') 
+    conn = sqlite3.connect('presenca_control.db')
     return conn
+
 
 def criar_usuario(email, name, role, password):
     """CREATE - Cria um novo usuário"""
@@ -875,6 +1000,7 @@ def criar_usuario(email, name, role, password):
     finally:
         conn.close()
 
+
 def ler_usuarios():
     """READ - Lê todos os usuários"""
     conn = conectar_banco()
@@ -888,6 +1014,7 @@ def ler_usuarios():
     finally:
         conn.close()
 
+
 def atualizar_usuario(email_antigo, novo_name=None, novo_role=None):
     """UPDATE - Atualiza dados do usuário"""
     conn = conectar_banco()
@@ -896,17 +1023,17 @@ def atualizar_usuario(email_antigo, novo_name=None, novo_role=None):
         # Exemplo: Atualiza nome e cargo baseado no email
         updates = []
         values = []
-        
+
         if novo_name:
             updates.append("name = ?")
             values.append(novo_name)
-            
+
         if novo_role:
             updates.append("role = ?")
             values.append(novo_role)
-            
-        values.append(email_antigo) # Para o WHERE
-        
+
+        values.append(email_antigo)  # Para o WHERE
+
         if updates:
             query = f"UPDATE users SET {', '.join(updates)} WHERE email = ?"
             cursor.execute(query, values)
@@ -916,3 +1043,6 @@ def atualizar_usuario(email_antigo, novo_name=None, novo_role=None):
         print(f"Erro ao atualizar: {e}")
     finally:
         conn.close()
+    import subprocess
+    subprocess.run(["streamlit", "run", "app.py", "--server.port",
+                   str(port), "--server.address", "0.0.0.0"])
