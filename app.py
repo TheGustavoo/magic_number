@@ -1043,6 +1043,11 @@ def atualizar_usuario(email_antigo, novo_name=None, novo_role=None):
         print(f"Erro ao atualizar: {e}")
     finally:
         conn.close()
+
+        # Adicione isso no FINAL do app.py:
+if __name__ == "__main__":
+    import os
+    port = int(os.environ.get("PORT", 8501))
     import subprocess
     subprocess.run(["streamlit", "run", "app.py", "--server.port",
                    str(port), "--server.address", "0.0.0.0"])
